@@ -44,7 +44,7 @@ class SpeakingListeningUI:
             self.message('Nghe mẫu', 'Âm thanh mẫu sử dụng Android TTS; Windows chỉ kiểm tra được giao diện và bài tập.')
 
     def open_pronunciation(self, *_):
-        from main import button, label, card
+        from main import button, label, card, pinyin_text
         body = self.page('Phát âm', self.show_home, 'Chọn một cách luyện nói tiếng Trung.', active='practice')
         c = card('#F1E8FC')
         c.add_widget(label('1. Nhìn tiếng Việt → Nói tiếng Trung', 19))
@@ -60,7 +60,7 @@ class SpeakingListeningUI:
         body.add_widget(label('Lưu ý: điểm nói dựa trên văn bản nhận dạng, không đánh giá chính xác thanh điệu.', 13))
 
     def speaking_levels(self, mode):
-        from main import button, label, card, list_row
+        from main import button, label, card, pinyin_text, list_row
         body=self.page('Chọn cấp phát âm', self.open_pronunciation,
                        'Nhìn Việt → Nói Trung' if mode=='translate' else 'Nghe Trung → Nói lại', active='practice')
         body.add_widget(button('Tất cả cấp độ', lambda *_: self.start_speaking(mode), True))
@@ -100,7 +100,7 @@ class SpeakingListeningUI:
         self._speech_callback = None
 
     def show_speak_card(self):
-        from main import button, label, card
+        from main import button, label, card, pinyin_text
         self.stop_recognition()
         item = self.speak_items[self.speak_index]
         self.speak_item_points = 0
@@ -116,12 +116,11 @@ class SpeakingListeningUI:
             box.add_widget(label('Nghe mẫu tiếng Trung và đọc lại bằng micro.', 17))
             box.add_widget(button('Nghe câu tiếng Trung', lambda *_: self.safe_tts(item['han']), True))
         self.speak_hint = card('#FFF1E3')
-        self.speak_hint.add_widget(label(item['han'], 27))
-        self.speak_hint.add_widget(label(item['pinyin'], 17))
+        self.speak_hint.add_widget(pinyin_text(item['han'],27,known=item.get('pinyin')))
         if mode == 'repeat': self.speak_hint.add_widget(label(item['vi'], 14))
         self.hint_shown = False
         self.hint_container = BoxLayout(orientation='vertical', size_hint_y=None, height=dp(0))
-        self.hint_button = button('Hiện chữ Hán / Pinyin', lambda *_: self.toggle_speak_hint())
+        self.hint_button = button('Hiện chữ Hán', lambda *_: self.toggle_speak_hint())
         body.add_widget(self.hint_button)
         body.add_widget(self.hint_container)
         self._speaking_hint_widget = self.speak_hint
@@ -140,7 +139,7 @@ class SpeakingListeningUI:
             # Height is bound via minimum_height in card(); use fixed minimum after render.
             self._speaking_hint_widget.bind(height=lambda w,v: setattr(self.hint_container, 'height', v))
         else: self.hint_container.height = 0
-        self.hint_button.text = 'Ẩn chữ Hán / Pinyin' if self.hint_shown else 'Hiện chữ Hán / Pinyin'
+        self.hint_button.text = 'Ẩn chữ Hán' if self.hint_shown else 'Hiện chữ Hán'
 
     def begin_speech(self, on_result=None, status=None):
         if platform != 'android':
@@ -186,7 +185,7 @@ class SpeakingListeningUI:
         return True
 
     def evaluate_speech(self, heard):
-        from main import button, label, card
+        from main import button, label, card, pinyin_text
         item = self.speak_items[self.speak_index]
         score = max(speech_match(expected,heard) for expected in [item['han'],*item.get('speech_answers',[])])
         ok = score >= SPEECH_PASS_SCORE
@@ -201,10 +200,9 @@ class SpeakingListeningUI:
         best[record['id']] = max(best.get(record['id'], 0), score)
         self.persist_study()
         panel = card('#E7F5EB' if ok else '#FFF1E3')
-        panel.add_widget(label(f'Bạn đã nói: {heard}', 17))
+        panel.add_widget(pinyin_text(f'Bạn đã nói: {heard}',17,source=heard))
         panel.add_widget(label(f'Mức khớp chữ Hán: {score}/100 (không phải điểm thanh điệu).', 15))
-        panel.add_widget(label('Câu chuẩn: ' + item['han'], 20))
-        panel.add_widget(label('Pinyin: ' + item['pinyin'], 15))
+        panel.add_widget(pinyin_text('Câu chuẩn: '+item['han'],20,source=item['han'],known=item.get('pinyin')))
         panel.add_widget(button('Nghe mẫu lại', lambda *_: self.safe_tts(item['han'])))
         self.show_answer_popup(ok, panel, self.next_speak_card, on_retry=self.begin_speech)
 
@@ -212,7 +210,7 @@ class SpeakingListeningUI:
         self.stop_recognition()
         self.speak_index += 1
         if self.speak_index >= len(self.speak_items):
-            from main import button, label, card
+            from main import button, label, card, pinyin_text
             save_result(self.study,'speaking_rows',self.speak_mode+'|'+(self.speak_level or '*'),self.speak_points/len(self.speak_items));self.persist_study()
             body = self.page('Hoàn thành phát âm', self.open_pronunciation, active='practice')
             c = card(); c.add_widget(label(f'Điểm nhận dạng trung bình: {round(self.speak_points / len(self.speak_items))}/100', 19))
@@ -221,14 +219,14 @@ class SpeakingListeningUI:
         else: self.show_speak_card()
 
     def open_listening(self, *_):
-        from main import button, label, card, list_row
+        from main import button, label, card, pinyin_text, list_row
         body = self.page('Luyện nghe', self.show_home, 'Chọn một dạng luyện nghe HSK.', active='practice')
         body.add_widget(button('Cài đặt giọng đọc A/B', lambda *_: self.dialogue_voice_settings(self.open_listening)))
         for typ, name in LISTEN_TYPES:
             body.add_widget(list_row(name,lambda _,t=typ:self.listening_levels(t),'Nghe hội thoại và trả lời' if typ=='comprehension' else 'Nghe câu tiếng Trung và làm bài'))
 
     def listening_levels(self, kind):
-        from main import button, label, card, list_row
+        from main import button, label, card, pinyin_text, list_row
         body=self.page('Chọn cấp luyện nghe', self.open_listening,
                        dict(LISTEN_TYPES).get(kind,'Luyện nghe'), active='practice')
         if kind == 'comprehension':
@@ -348,7 +346,7 @@ class SpeakingListeningUI:
         load_catalog()
 
     def open_dialogue(self, dialogue, questions):
-        from main import button, label, StudyOption, vertical
+        from main import button, label, StudyOption, vertical, pinyin_text
         from kivy.uix.spinner import Spinner
         audio = ' '.join(dialogue['lines'])
         body = self.page(dialogue['title'], lambda *_:self.dialogue_menu(level=dialogue['level']), active='practice')
@@ -367,7 +365,7 @@ class SpeakingListeningUI:
             shown[0]=not shown[0];transcript.clear_widgets()
             if shown[0]:
                 for i,line in enumerate(dialogue['lines']):
-                    transcript.add_widget(label(('A: ' if i%2==0 else 'B: ')+line,19))
+                    transcript.add_widget(pinyin_text(('A: ' if i%2==0 else 'B: ')+line,19,source=line))
                     if i<len(dialogue.get('translations',[])):transcript.add_widget(label(dialogue['translations'][i],14))
                     transcript.add_widget(button(f'Nghe câu {i+1} · '+('A' if i%2==0 else 'B'),
                         lambda _,t=line,r=i%2:self.play_dialogue([t],float(speed.text),start_role=r)))
@@ -429,7 +427,7 @@ class SpeakingListeningUI:
         self.show_listening_card()
 
     def show_listening_card(self):
-        from main import button, label, card
+        from main import button, label, card, pinyin_text
         item = self.listening_data[self.listening_index]
         q = item
         self.listening_q = q
@@ -437,7 +435,7 @@ class SpeakingListeningUI:
         body = self.page('Luyện nghe', self.open_listening,
                          f'Câu {self.listening_index+1}/{len(self.listening_data)} · {item["level"]}', active='practice')
         box = card();body.add_widget(box)
-        box.add_widget(label(q['question'], 19))
+        box.add_widget(pinyin_text(q['question'],19))
         def replay(*_):
             if q.get('dialogue_lines'):
                 self.play_dialogue(q['dialogue_lines'],q.get('rate',1.0))
@@ -483,7 +481,7 @@ class SpeakingListeningUI:
         self.listen_answer_label.text='Thứ tự đã chọn: '
 
     def check_listening(self):
-        from main import button, label, card
+        from main import button, label, card, pinyin_text
         if self.listening_locked: return
         q = self.listening_q
         answer = (self.listen_input.text if self.listen_input is not None else
@@ -504,13 +502,12 @@ class SpeakingListeningUI:
         self.log_skill('listening',ok)
         self.persist_study()
         panel = card('#E7F5EB' if ok else '#FCE4E2')
-        panel.add_widget(label('Đáp án: ' + q['answer'], 19))
+        panel.add_widget(pinyin_text('Đáp án: '+q['answer'],19,source=q['answer']))
         if not ok:
-            panel.add_widget(label('Bạn trả lời: ' + answer, 16))
+            panel.add_widget(pinyin_text('Bạn trả lời: '+answer,16,source=answer))
             panel.add_widget(label('Đã lưu để ôn tập.', 13))
         if 'title' not in q:
-            panel.add_widget(label('Câu nghe: '+q['audio_text'], 20))
-            if q.get('pinyin'):panel.add_widget(label('Pinyin: '+q['pinyin'], 15))
+            panel.add_widget(pinyin_text('Câu nghe: '+q['audio_text'],20,source=q['audio_text'],known=q.get('pinyin')))
             panel.add_widget(label('Nghĩa: '+q['meaning'], 15))
         def replay(*_):
             if q.get('dialogue_lines'):
@@ -523,7 +520,7 @@ class SpeakingListeningUI:
     def next_listening(self):
         self.listening_index += 1
         if self.listening_index >= len(self.listening_data):
-            from main import button, label, card
+            from main import button, label, card, pinyin_text
             body = self.page('Kết quả luyện nghe', self.open_listening, active='practice')
             c=card(); c.add_widget(label(f'Bạn đạt {self.listening_score}/{len(self.listening_data)*10} điểm',21));body.add_widget(c)
             best=self.study.setdefault('listening_best',{})

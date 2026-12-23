@@ -76,17 +76,37 @@ def button(text, callback, primary=False):
     return widget
 
 
-def list_row(title, callback, subtitle='', score=None, completed=False, title_size=19):
+def pinyin_text(text, size=20, known=None, source=None):
+    """Plain Hanzi glyphs, each with its own optional Pinyin above."""
+    from pinyin_lookup import has_hanzi
+    if not has_hanzi(text):
+        return label(text, size)
+    from pinyin_ui import RubyText
+    return RubyText(text, size, known=known, source=source)
+
+
+def list_row(title, callback, subtitle='', score=None, completed=False, title_size=19,
+             pinyin=None, action_text='Chi tiết'):
+
     """Flat navigation row; keep action buttons and answer controls unchanged."""
     from kivy.uix.behaviors import ButtonBehavior
     class Row(ButtonBehavior, BoxLayout):
         pass
-    row=Row(orientation='horizontal',spacing=dp(10),padding=(dp(12),dp(8)),size_hint_y=None)
+    # A vocabulary row has separate Pinyin and navigation controls. Never
+    # nest a Pinyin button inside another clickable row.
+    row_cls=BoxLayout if pinyin is not None else Row
+    row=row_cls(orientation='horizontal',spacing=dp(10),padding=(dp(12),dp(8)),size_hint_y=None)
     rounded(row,'#FFFFFF',0)
     left=vertical();left.spacing=dp(2)
-    heading=label(title,title_size);heading.bold=True;left.add_widget(heading)
+    if pinyin is not None:
+        left.add_widget(pinyin_text(title,title_size,known=pinyin))
+    else:
+        heading=label(title,title_size);heading.bold=True;left.add_widget(heading)
     if subtitle:
-        sub=label(subtitle,14);sub.color=color('#777777');left.add_widget(sub)
+        sub=pinyin_text(subtitle,14) if pinyin is not None else label(subtitle,14)
+        if isinstance(sub, Label):sub.color=color('#777777')
+        left.add_widget(sub)
+    if pinyin is not None and callback is not None:left.add_widget(button(action_text,callback))
     row.add_widget(left)
     if score is not None:
         value=label(f'{score}%',16);value.size_hint_x=None;value.width=dp(52)
@@ -99,7 +119,8 @@ def list_row(title, callback, subtitle='', score=None, completed=False, title_si
     else:
         arrow=label('›',22);arrow.size_hint_x=None;arrow.width=dp(22);row.add_widget(arrow)
     left.bind(height=lambda _,h:setattr(row,'height',max(dp(64),h+dp(16))))
-    row.height=max(dp(64),left.height+dp(16));row.bind(on_release=callback)
+    row.height=max(dp(64),left.height+dp(16))
+    if pinyin is None and callback is not None:row.bind(on_release=callback)
     return row
 
 
@@ -163,6 +184,7 @@ class ChineseApp(GrammarUI, App):
         self.session = None
         self.popup = None
         self.answer_popup = None
+        self.pinyin_popup = None
         self.picker = None
         self.speech = None
         self.busy = False
@@ -326,7 +348,7 @@ class ChineseApp(GrammarUI, App):
         badge = label(direction, 12)
         badge.color = color('#AF7426')
         self.content.add_widget(badge)
-        self.content.add_widget(label(self.session.prompt(entry), 30))
+        self.content.add_widget(pinyin_text(self.session.prompt(entry),30,known=entry.pinyin if self.session.prompt(entry)==compact(entry.hanzi) else None))
         if self.mode == 'vocab':
             self.content.add_widget(label('Chạm vào một đáp án.', 14))
             self.options = []
@@ -411,11 +433,10 @@ class ChineseApp(GrammarUI, App):
         self.record_vocab(e, correct)
         self.log_skill('personal',correct);self.persist_study()
         panel = card(GREEN if correct else RED)
-        panel.add_widget(label(compact(e.hanzi), 28))
+        panel.add_widget(pinyin_text(compact(e.hanzi),28,known=e.pinyin))
         if platform == 'android':
             panel.add_widget(self.speaker(compact(e.hanzi)))
         panel.add_widget(label(f'Nghĩa: {e.meaning}'))
-        panel.add_widget(label(f'Pinyin: {e.pinyin or "Chưa có dữ liệu"}'))
         panel.add_widget(label(f'Hán Việt: {e.hanviet or "Chưa có dữ liệu ở cột D"}'))
         self.score()
         self.show_answer_popup(correct, panel, self.next_question)
@@ -631,7 +652,9 @@ class ChineseApp(GrammarUI, App):
 
     def on_key(self, window, keycode, *args):
         if keycode == 27:
-            if self.popup:
+            if getattr(self,'pinyin_popup',None) is not None:
+                self.pinyin_popup.dismiss()
+            elif self.popup:
                 self.dismiss()
             elif self.answer_popup is not None:
                 # The answer has already been graded; only an explicit action

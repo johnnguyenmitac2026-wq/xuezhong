@@ -5,7 +5,7 @@ package.domain = vn.tuhoc
 source.dir = .
 source.include_exts = py,json,xlsx,otf,ttf,txt,png
 source.exclude_dirs = tests,docs,.git,.github,.venv,__pycache__,bin
-version = 0.54
+version = 0.57
 requirements = python3,kivy==2.3.1,openpyxl==3.1.5,et_xmlfile,pyjnius
 presplash.filename = assets/startup.png
 android.presplash_color = #FCF8F5

@@ -1,14 +1,11 @@
 """Native Kivy screens for grammar and dashboard; existing vocabulary stays intact."""
 from datetime import datetime, timezone
-from threading import Thread
 from pathlib import Path
 import json, random, hashlib
-from kivy.clock import Clock
 from kivy.metrics import dp, sp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.gridlayout import GridLayout
-from kivy.uix.textinput import TextInput
 from answer_field import answer_field
 from kivy.uix.filechooser import FileChooserListView
 from kivy.utils import platform, get_color_from_hex as color
@@ -47,12 +44,8 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
         try: self.study=json.loads(self.progress_path.read_text(encoding='utf-8'))
         except Exception: self.study={}
         self.study.setdefault('best',{}); self.study.setdefault('review',{}); self.study.setdefault('vocab',{}); self.study.setdefault('pronunciation_best',{}); self.study.setdefault('listening_best',{})
-        self.screen='home'; self.importing=False
+        self.screen='home'
         self.init_word_study()
-        self.remote_path=self.data_dir/'grammar_remote.json'
-        try: self.remote_url=json.loads(self.remote_path.read_text(encoding='utf-8')).get('url','')
-        except Exception: self.remote_url=''
-        if self.remote_url: Clock.schedule_once(lambda dt:self.sync_grammar(self.remote_url,False),1)
     def persist_study(self):
         try: write_json(self.progress_path,self.study)
         except OSError as e: self.message('Không lưu được tiến độ',str(e))
@@ -115,7 +108,7 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
 
     def show_vocabulary(self, *_):
         from main import list_row
-        body = self.page('Từ vựng', self.show_home)
+        body = self.page('Từ vựng', self.show_home,'Chạm chữ Hán để hiện hoặc ẩn Pinyin.')
         groups = group_lessons(self.vocab_lessons)
         hsk = [l for key,ls in groups.items() if key.startswith('HSK') for l in ls]
         company = groups.get(COMPANY_LEVEL, [])
@@ -175,32 +168,33 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
     def app_vocab_lesson(self,key):
         from main import button, list_row, vertical
         lesson=next(l for l in self.vocab_lessons if l['id']==key)
-        body=self.page(lesson['title'],lambda:self.vocab_lesson_back(lesson))
+        body=self.page(lesson['title'],lambda:self.vocab_lesson_back(lesson),'Chạm chữ Hán để xem Pinyin · Nhấn giữ để xem cách đọc khác.')
         body.add_widget(list_row('Flashcard bài này',lambda *_:self.start_flashcards(self.word_index.by_lesson[key],lambda:self.app_vocab_lesson(key))))
         for wk,word in zip(self.word_index.by_lesson[key],lesson['words']):
             score,done=word_result(self.study,wk)
             item=vertical();item.spacing=dp(2)
-            sub=' · '.join(filter(None,[word.get('traditional'),word.get('pinyin'),word.get('hanviet')]))+'\n'+word['meaning']
-            item.add_widget(list_row(word['hanzi'],lambda _,w=word:self.start_quiz(select_word_questions(w),None,lambda:self.app_vocab_lesson(key)),sub,score,done,26))
-            actions=BoxLayout(size_hint_y=None,height=dp(48),spacing=dp(8));actions.add_widget(self.speaker(word['hanzi']))
-            actions.add_widget(list_row('Chi tiết · Yêu thích',lambda _,k=wk:self.show_word_detail(k,lambda:self.app_vocab_lesson(key)),title_size=14));item.add_widget(actions);body.add_widget(item)
+            sub=' · '.join(filter(None,[word.get('traditional'),word.get('hanviet')]))+'\n'+word['meaning']
+            item.add_widget(list_row(word['hanzi'],None,sub,score,done,26,pinyin=word.get('pinyin','')))
+            actions=BoxLayout(size_hint_y=None,height=dp(48),spacing=dp(6))
+            actions.add_widget(self.speaker(word['hanzi']))
+            actions.add_widget(button('Luyện Tập',lambda _,w=word:self.start_quiz(select_word_questions(w),None,lambda:self.app_vocab_lesson(key)),True))
+            actions.add_widget(button('Chi tiết',lambda _,k=wk:self.show_word_detail(k,lambda:self.app_vocab_lesson(key))))
+            item.add_widget(actions);body.add_widget(item)
         body.add_widget(button('Bắt đầu luyện tập',lambda *_:self.start_quiz([q for w in lesson['words'] for q in select_word_questions(w)],{'id':key,'score_group':'app_vocab_best'},lambda:self.app_vocab_lesson(key)),True))
 
     def show_personal_vocabulary(self,*_):
         self.stop_recognition();self.leave_plus_page();self.shell.clear_widgets();self.shell.add_widget(self.vocab_root);self.screen='vocab'
     def show_levels(self,*_):
-        from main import button,label,card,list_row
+        from main import button,label,card,pinyin_text,list_row
         body=self.page('Ngữ pháp',self.show_home,'Chọn cấp độ phù hợp với bạn.');
         for level in self.grammar['levels']:
             score,done=aggregate(self.study,'best',[l['id'] for l in level['lessons']]);body.add_widget(list_row(level['name'],lambda _,l=level:self.show_level(l),f'{len(level["lessons"])} bài · Tiến độ',score,done))
-        body.add_widget(button('Nhập Excel / JSON',lambda *_:self.import_grammar()))
-        body.add_widget(button('Tải JSON từ GitHub',lambda *_:self.remote_grammar()))
     def show_level(self,level):
-        from main import button,label,card,list_row
+        from main import button,label,card,pinyin_text,list_row
         body=self.page(level['name'],self.show_levels)
         for l in level['lessons']:
-            score,done=result(self.study,'best',l['id']);body.add_widget(list_row(l['title'],lambda _,lesson=l:self.show_lesson(lesson,level),l['hantu']+' · '+l['pinyin'],score,done))
-        if not level['lessons']: body.add_widget(label('Chưa có bài học. Hãy nhập thêm dữ liệu.'))
+            score,done=result(self.study,'best',l['id']);body.add_widget(list_row(l['title'],lambda _,lesson=l:self.show_lesson(lesson,level),l['hantu'],score,done))
+        if not level['lessons']: body.add_widget(label('Chưa có bài học ở cấp độ này.'))
     def speaker(self,text):
         from main import button, ROOT
         from kivy.uix.image import Image
@@ -218,18 +212,18 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
             self.message('Không mở được video', 'Không thể mở WebView trên thiết bị này. Hãy cập nhật Android System WebView và kiểm tra liên kết video.')
 
     def show_lesson(self,l,level):
-        from main import button,label,card
-        body=self.page(l['title'],lambda:self.show_level(level),level['name']);c=card();c.add_widget(label(l['hantu'],40));c.add_widget(label(l['pinyin'],20));c.add_widget(label(l['meaning'],16));c.add_widget(self.speaker(l['hantu']));body.add_widget(c)
-        c=card();c.add_widget(label('Cách sử dụng',19));c.add_widget(label(l['description']));body.add_widget(c)
-        c=card('#FFF0F1');c.add_widget(label('CÔNG THỨC',13));c.add_widget(label(l['formula'],20));body.add_widget(c)
-        if l.get('notes'): body.add_widget(label('Lưu ý: '+l['notes'],14))
+        from main import button,label,card,pinyin_text
+        body=self.page(l['title'],lambda:self.show_level(level),level['name']);c=card();c.add_widget(pinyin_text(l['hantu'],40,known=l.get('pinyin')));c.add_widget(label(l['meaning'],16));c.add_widget(self.speaker(l['hantu']));body.add_widget(c)
+        c=card();c.add_widget(label('Cách sử dụng',19));c.add_widget(pinyin_text(l['description'],16));body.add_widget(c)
+        c=card('#FFF0F1');c.add_widget(label('CÔNG THỨC',13));c.add_widget(pinyin_text(l['formula'],20));body.add_widget(c)
+        if l.get('notes'): body.add_widget(pinyin_text('Lưu ý: '+l['notes'],14))
         if l.get('video_url'):
             from youtube_links import youtube_url
             url = youtube_url(l['video_url'])
             if url:
                 c=card('#FFF0F1');c.add_widget(label('Video hướng dẫn trên YouTube',18));c.add_widget(label('Xem video ngay trong ứng dụng, không cần chuyển sang YouTube.',13));c.add_widget(button('▶ Xem video trong ứng dụng',lambda *_ ,u=url:self.launch_lesson_video(u),True));body.add_widget(c)
         for e in l.get('examples',[]):
-            c=card();c.add_widget(label(e['hantu'],25));c.add_widget(label(e['pinyin'],15));c.add_widget(label(e['meaning'],15));c.add_widget(self.speaker(e['hantu']));body.add_widget(c)
+            c=card();c.add_widget(pinyin_text(e['hantu'],25,known=e.get('pinyin')));c.add_widget(label(e['meaning'],15));c.add_widget(self.speaker(e['hantu']));body.add_widget(c)
         body.add_widget(button('Bắt đầu luyện tập  →',lambda *_:self.start_quiz(l['exercises'],l,lambda:self.show_lesson(l,level)),True))
     def start_quiz(self,questions,lesson,back):
         self.quiz=list(questions)
@@ -237,14 +231,13 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
         self.track_quiz_start(self.quiz)
         self.quiz_lesson=lesson;self.quiz_back=back;self.quiz_index=0;self.quiz_score=0;self.quiz_wrong=[];self.quiz_skipped=0;self.render_quiz()
     def render_quiz(self):
-        from main import button,label,card,vertical,ProgressTrack
+        from main import button,label,card,pinyin_text,vertical,ProgressTrack
         q=self.quiz[self.quiz_index];body=self.page('Luyện tập',self.quiz_back,f'Câu {self.quiz_index+1}/{len(self.quiz)}'); self.quiz_locked=False;self.quiz_answer='';self.quiz_selected=[]
         bar=ProgressTrack();bar.fraction=self.quiz_index/len(self.quiz);body.add_widget(bar);bar.refresh()
-        c=card();body.add_widget(c); names={'multiple_choice':'Trắc nghiệm','fill_blank':'Điền từ','reorder':'Sắp xếp câu','zh_to_vi':'Dịch Trung → Việt','vi_to_zh':'Dịch Việt → Trung','speak_repeat':'Luyện nói · Đọc lại câu'};c.add_widget(label(q.get('instruction', names[q['type']]),13));c.add_widget(label(q['question'],25));
+        c=card();body.add_widget(c); names={'multiple_choice':'Trắc nghiệm','fill_blank':'Điền từ','reorder':'Sắp xếp câu','zh_to_vi':'Dịch Trung → Việt','vi_to_zh':'Dịch Việt → Trung','speak_repeat':'Luyện nói · Đọc lại câu'};c.add_widget(label(q.get('instruction', names[q['type']]),13));c.add_widget(pinyin_text(q['question'],25,known=q.get('pinyin') if q['question']==q.get('audioText') or q['type']=='speak_repeat' else None));
         if q['type']=='zh_to_vi':c.add_widget(self.speaker(q['question']))
         self.quiz_input=None;self.quiz_buttons=[]
         if q['type']=='speak_repeat':
-            if q.get('pinyin'):c.add_widget(label(q['pinyin'],16))
             if q.get('meaning'):c.add_widget(label(q['meaning'],16))
             self.quiz_listen=button('Nghe mẫu',lambda *_:self.listen_quiz_sentence(q))
             c.add_widget(self.quiz_listen)
@@ -300,8 +293,8 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
         self.quiz_answer=opt
         for b,v in self.quiz_buttons:b.background_color=color('#BBD8FF' if v==opt else '#EAF0FA')
     def render_quiz_tokens(self):
-        from main import button,label
-        self.quiz_selected_box.clear_widgets();self.quiz_bank.clear_widgets();self.quiz_selected_box.add_widget(label(''.join(self.quiz_tokens[i] for i in self.quiz_selected) or 'Chưa chọn từ',22))
+        from main import button,label,pinyin_text
+        self.quiz_selected_box.clear_widgets();self.quiz_bank.clear_widgets();self.quiz_selected_box.add_widget(pinyin_text(''.join(self.quiz_tokens[i] for i in self.quiz_selected) or 'Chưa chọn từ',22))
         for i,t in enumerate(self.quiz_tokens):
             b=button(t,lambda _,n=i:self.toggle_quiz_token(n));b.disabled=i in self.quiz_selected;self.quiz_bank.add_widget(b)
         self.quiz_selected_box.add_widget(button('Xóa lựa chọn',lambda *_:self.reset_quiz_tokens()))
@@ -310,7 +303,7 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
     def reset_quiz_tokens(self):
         if not self.quiz_locked:self.quiz_selected=[];self.render_quiz_tokens()
     def submit_quiz(self):
-        from main import button,label,card
+        from main import button,label,card,pinyin_text
         if self.quiz_locked:return
         q=self.quiz[self.quiz_index];a=self.quiz_input.text if self.quiz_input else (''.join(self.quiz_tokens[i] for i in self.quiz_selected) if q['type']=='reorder' else self.quiz_answer)
         if not a.strip() or (q['type']=='reorder' and len(self.quiz_selected)!=len(self.quiz_tokens)):self.message('Chưa hoàn thành','Hãy nhập hoặc chọn đủ đáp án.');return
@@ -331,17 +324,18 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
         company=bool(wk and level_key(self.word_index.words[wk][0])==COMPANY_LEVEL)
         self.log_skill('speaking' if speaking else 'company' if company else 'vocab' if is_word else 'grammar',ok)
         if not is_word:review_answer(self.study,q,a,ok)
-        self.persist_study();c=card('#DFF3E7' if ok else '#FCE4E2');c.add_widget(label('Đáp án: '+q['answer'],19))
+        self.persist_study();c=card('#DFF3E7' if ok else '#FCE4E2');c.add_widget(pinyin_text('Đáp án: '+q['answer'],19,source=q['answer'],known=q.get('pinyin') if q['answer']==q.get('audioText') else None))
         if not ok:
-            if not speaking:c.add_widget(label('Bạn trả lời: '+a,16))
+            if not speaking:c.add_widget(pinyin_text('Bạn trả lời: '+a,16,source=a))
             c.add_widget(label('Đã lưu để ôn tập.',13))
         if speaking:
-            c.add_widget(label('Bạn đã nói: '+a,20))
+            c.add_widget(pinyin_text('Bạn đã nói: '+a,20,source=a))
             c.add_widget(label(f'Mức khớp chữ Hán: {match}/100 · Không phải điểm thanh điệu',15))
-        if q.get('explanation'):c.add_widget(label(q['explanation'],14))
-        if q.get('pinyin'):c.add_widget(label(q['pinyin'],14))
+        if q.get('explanation'):c.add_widget(pinyin_text(q['explanation'],14))
         audio=q.get('audioText') or (q['answer'] if q['type'] in ('vi_to_zh','reorder','fill_blank') else q['question'] if q['type']=='zh_to_vi' else '')
-        if audio:c.add_widget(self.speaker(audio))
+        if audio:
+            if audio!=q['answer']:c.add_widget(pinyin_text(audio,20,known=q.get('pinyin')))
+            c.add_widget(self.speaker(audio))
         self.show_answer_popup(ok,c,self.advance_quiz)
     def advance_quiz(self):
         if not self.quiz_locked:return
@@ -349,7 +343,7 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
         if self.quiz_index<len(self.quiz):self.render_quiz();return
         self.show_results()
     def show_results(self):
-        from main import button,label,card
+        from main import button,label,card,pinyin_text
         answered=len(self.quiz)-self.quiz_skipped
         score=round(100*self.quiz_score/answered) if answered else 0;l=self.quiz_lesson
         if l and not self.quiz_skipped:
@@ -361,7 +355,7 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
             c.add_widget(label(f'Đã bỏ qua {self.quiz_skipped} câu nói; điểm chỉ tính câu đã trả lời.',14))
             if l:c.add_widget(label('Chưa lưu điểm cao nhất vì bài còn câu bỏ qua.',13))
         body.add_widget(c)
-        for q in self.quiz_wrong:body.add_widget(label(q['question']+' → '+q['answer'],15))
+        for q in self.quiz_wrong:body.add_widget(pinyin_text(q['question']+' → '+q['answer'],15))
         body.add_widget(button('Luyện lại',lambda *_:self.retry_quiz(),True));body.add_widget(button('Quay về',lambda *_:self.quiz_back()))
     def retry_quiz(self):
         keys=[self.word_index.questions.get(q['id']) for q in self.quiz]
@@ -384,7 +378,7 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
         if ids:self.start_listening(typ,ids)
         else:self.message('Chưa có câu ôn', 'Không tìm thấy câu cần ôn cho dạng bài này.')
     def show_review(self,*_):
-        from main import button,label,card
+        from main import button,label,card,pinyin_text
         body=self.page('Ôn tập thông minh',self.show_home)
         records=self.study['review'];due=self.due_questions()
         stats=daily_stats(self.study,self.word_index)
@@ -405,14 +399,10 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
             if any(k.startswith('LIST-'+typ+'-') for k in records):
                 body.add_widget(button('Ôn nghe: '+name,lambda _,t=typ:self.review_listening(t)))
         for r in sorted(records.values(),key=lambda r:-r['wrong']):
-            c=card();c.add_widget(label(r['question']['question'],18));c.add_widget(label(f'Sai {r["wrong"]} lần · Đúng liên tiếp {r["streak"]}'))
+            c=card();c.add_widget(pinyin_text(r['question']['question'],18));c.add_widget(label(f'Sai {r["wrong"]} lần · Đúng liên tiếp {r["streak"]}'))
             c.add_widget(label('Ôn tiếp: '+datetime.fromisoformat(r['due']).astimezone().strftime('%d/%m %H:%M'),13));body.add_widget(c)
-    def import_grammar(self):
-        self.pick_lesson_file('Chọn dữ liệu ngữ pháp', ['*.xlsx', '*.json'], self.load_grammar_file)
-
     def pick_lesson_file(self, title, filters, load_file):
         from main import button
-        if self.importing:return
         if platform=='android':
             from android_picker import DocumentPicker
             if self.picker is None:self.picker=DocumentPicker(self.data_dir,self.choose_sheet,lambda msg:self.message('Lỗi chọn tệp',msg))
@@ -421,42 +411,3 @@ class GrammarUI(StudyPlusUI, VocabularyStudyUI, SpeakingListeningUI):
         def selected(*_):
             if chooser.selection:self.dismiss();load_file(chooser.selection[0])
         c.add_widget(button('Nhập',selected,True));c.add_widget(button('Hủy',lambda *_:self.dismiss()));self.show_popup(title,c)
-    def load_grammar_file(self,path):self.grammar_task(lambda:load(path))
-    def grammar_task(self,task,interactive=True):
-        if self.importing:return
-        self.importing=True
-        def work():
-            try:
-                data=task();write_json(self.grammar_path,data);Clock.schedule_once(lambda dt:self.grammar_done(data,interactive),0)
-            except Exception as e:
-                msg=str(e);Clock.schedule_once(lambda dt:self.grammar_failed(msg,interactive),0)
-        Thread(target=work,daemon=True).start()
-    def grammar_done(self,data,interactive=True):
-        self.importing=False;self.grammar=data
-        if interactive:self.show_levels();self.message('Đã cập nhật','Dữ liệu mới đã được lưu. Tiến độ theo ID được giữ nguyên.')
-        elif self.screen=='home' and not self.popup:self.show_home()
-    def grammar_failed(self,msg,interactive=True):
-        self.importing=False
-        if interactive:self.message('Không cập nhật được',msg+'\nDữ liệu cũ vẫn được giữ.')
-    def remote_grammar(self):
-        from main import button,label
-        c=BoxLayout(orientation='vertical',spacing=dp(10));c.add_widget(label('Dán URL JSON công khai trên raw.githubusercontent.com.'));field=TextInput(text=self.remote_url,font_name='StudyFont',size_hint_y=None,height=dp(90),multiline=True);c.add_widget(field)
-        def fetch(*_):
-            from urllib.parse import urlparse
-            url=field.text.strip();p=urlparse(url)
-            if p.scheme!='https' or p.netloc!='raw.githubusercontent.com':self.message('URL không hợp lệ','Cần URL HTTPS raw.githubusercontent.com.');return
-            self.dismiss()
-            self.remote_url=url
-            write_json(self.remote_path,{'url':url})
-            self.sync_grammar(url,True)
-        def disable(*_):
-            self.remote_url='';write_json(self.remote_path,{'url':''});self.dismiss()
-        c.add_widget(button('Lưu URL và tải dữ liệu',fetch,True));c.add_widget(button('Tắt đồng bộ tự động',disable));c.add_widget(button('Hủy',lambda *_:self.dismiss()));self.show_popup('GitHub',c)
-    def sync_grammar(self,url,interactive):
-        def task():
-            from urllib.request import urlopen
-            from grammar import validate
-            with urlopen(url,timeout=20) as r: raw=r.read(20*1024*1024+1)
-            if len(raw)>20*1024*1024:raise ValueError('JSON quá lớn')
-            return validate(json.loads(raw.decode('utf-8-sig')))
-        self.grammar_task(task,interactive)

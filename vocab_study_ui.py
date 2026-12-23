@@ -66,11 +66,11 @@ class VocabularyStudyUI:
         self.flash_keys=keys; self.flash_pos=0; self.flash_back=back; self.flash_revealed=False; self.flash_counts=Counter(); self.render_flashcard()
 
     def render_flashcard(self):
-        from main import button,label,card,ProgressTrack
+        from main import button,label,card,pinyin_text,ProgressTrack
         k=self.flash_keys[self.flash_pos]; lesson,w=self.word_index.words[k]
         body=self.page('Flashcard',self.flash_back,f'{lesson["title"]} · Thẻ {self.flash_pos+1}/{len(self.flash_keys)}',active='practice')
         bar=ProgressTrack();bar.fraction=self.flash_pos/len(self.flash_keys);bar.refresh();body.add_widget(bar)
-        c=card();c.add_widget(label(w['hanzi'],48));c.add_widget(self.speaker(w['hanzi']))
+        c=card();c.add_widget(pinyin_text(w['hanzi'],48,known=w.get('pinyin')));c.add_widget(self.speaker(w['hanzi']))
         c.add_widget(label('Mức nhớ: '+self.word_status(k),14))
         if self.flash_revealed:
             self.add_word_meaning(c,w)
@@ -95,7 +95,7 @@ class VocabularyStudyUI:
         self.persist_study();self.advance_flashcard()
 
     def advance_flashcard(self):
-        from main import button,label,card
+        from main import button,label,card,pinyin_text
         if self.flash_pos>=len(self.flash_keys):return
         self.flash_pos+=1;self.flash_revealed=False
         if self.flash_pos<len(self.flash_keys):self.render_flashcard();return
@@ -105,19 +105,20 @@ class VocabularyStudyUI:
         body.add_widget(c);body.add_widget(button('Quay về',lambda *_:self.flash_back(),True))
 
     def add_word_meaning(self,c,w):
-        from main import label
-        if w.get('simplified') and w['simplified']!=w['hanzi']:c.add_widget(label('Giản thể: '+w['simplified'],20))
-        if w.get('traditional'):c.add_widget(label('Phồn thể: '+w['traditional'],20))
-        c.add_widget(label(w.get('pinyin',''),20));c.add_widget(label(w.get('meaning',''),18))
+        from main import label,pinyin_text
+        if w.get('simplified') and w['simplified']!=w['hanzi']:c.add_widget(pinyin_text('Giản thể: '+w['simplified'],20,source=w['simplified'],known=w.get('pinyin')))
+        if w.get('traditional'):c.add_widget(pinyin_text('Phồn thể: '+w['traditional'],20,source=w['traditional'],known=w.get('pinyin')))
+        c.add_widget(label(w.get('meaning',''),18))
         if w.get('hanviet'):c.add_widget(label('Hán Việt: '+w['hanviet'],15))
 
     def add_examples(self,c,w):
-        from main import label,card
+        from main import label,card,pinyin_text
+        authored={q.get('audioText'):q.get('pinyin') for q in w.get('exercises',[]) if q.get('audioText') and q.get('pinyin')}
         for n,(han,vi) in enumerate(examples(w),1):
-            sub=card('#FCF8F5',10);sub.add_widget(label(f'Ví dụ {n}',13));sub.add_widget(label(han,21));sub.add_widget(label(vi,15));sub.add_widget(self.speaker(han));c.add_widget(sub)
+            sub=card('#FCF8F5',10);sub.add_widget(label(f'Ví dụ {n}',13));sub.add_widget(pinyin_text(han,21,known=authored.get(han)));sub.add_widget(label(vi,15));sub.add_widget(self.speaker(han));c.add_widget(sub)
 
     def show_dictionary(self,*_,query='',favorites=False,level=None,offset=0):
-        from main import button,label,card,list_row
+        from main import button,label,card,pinyin_text,list_row
         keys=self.word_index.search(query,level,self.study['favorites'] if favorites else None)
         body=self.page('Từ yêu thích' if favorites else 'Từ điển offline',self.show_home)
         field=answer_field(font_name='StudyFont',font_size=sp(17),size_hint_y=None,height=dp(50),hint_text='Hán tự / Pinyin / Hán Việt / tiếng Việt',multiline=False)
@@ -135,28 +136,28 @@ class VocabularyStudyUI:
         back=lambda:self.show_dictionary(query=query,favorites=favorites,level=level,offset=offset)
         for k in keys[offset:offset+30]:
             lesson,w=self.word_index.words[k];score,done=word_result(self.study,k)
-            body.add_widget(list_row(w['hanzi']+'  '+w['pinyin'],lambda _,wk=k:self.show_word_detail(wk,back),w['meaning']+' · '+level_key(lesson),score,done))
+            body.add_widget(list_row(w['hanzi'],lambda _,wk=k:self.show_word_detail(wk,back),w['meaning']+' · '+level_key(lesson),score,done,pinyin=w.get('pinyin','')))
         nav=BoxLayout(size_hint_y=None,height=dp(54),spacing=dp(8))
         if offset:nav.add_widget(button('Trang trước',lambda *_:self.show_dictionary(query=query,favorites=favorites,level=level,offset=offset-30)))
         if offset+30<len(keys):nav.add_widget(button('Trang sau',lambda *_:self.show_dictionary(query=query,favorites=favorites,level=level,offset=offset+30),True))
         if nav.children:body.add_widget(nav)
 
     def show_word_detail(self,k,back):
-        from main import button,label,card
-        lesson,w=self.word_index.words[k];body=self.page('Chi tiết từ',back,lesson['title']);c=card();c.add_widget(label(w['hanzi'],42));c.add_widget(self.speaker(w['hanzi']));self.add_word_meaning(c,w)
+        from main import button,label,card,pinyin_text
+        lesson,w=self.word_index.words[k];body=self.page('Chi tiết từ',back,lesson['title']);c=card();c.add_widget(pinyin_text(w['hanzi'],42,known=w.get('pinyin')));c.add_widget(self.speaker(w['hanzi']));self.add_word_meaning(c,w)
         r=progress(self.study,k);c.add_widget(label(f'{self.word_status(k)} · Đúng {r.get("correct",0)}/{r.get("attempts",0)} · Sai {r.get("wrong",0)}',14))
         if r:c.add_widget(label('Ôn tiếp: '+datetime.fromisoformat(r['due']).astimezone().strftime('%d/%m/%Y %H:%M'),14))
         def favorite(*_):toggle_favorite(self.study,k);self.persist_study();self.show_word_detail(k,back)
         c.add_widget(button('Bỏ yêu thích' if k in self.study['favorites'] else 'Thêm yêu thích',favorite));body.add_widget(c);self.add_examples(body,w)
         detail=lambda:self.show_word_detail(k,back)
-        body.add_widget(button('Luyện 6 câu',lambda *_:self.start_quiz(self.word_questions([k]),None,detail),True))
+        body.add_widget(button('Luyện Tập',lambda *_:self.start_quiz(self.word_questions([k]),None,detail),True))
         body.add_widget(button('Flashcard',lambda *_:self.start_flashcards([k],detail)))
         from study_plus import is_hanzi
         for ch in dict.fromkeys(c for c in w['hanzi'] if is_hanzi(c)):
             body.add_widget(button('Luyện viết '+ch,lambda _,c=ch:self.write_character(c,detail)))
 
     def show_word_review(self,*_):
-        from main import button,label,card
+        from main import button,label,card,pinyin_text
         due=due_words(self.study,self.word_index); records=self.study['word_progress']; all_keys=sorted((k for k in records if k in self.word_index.words),key=lambda k:(-records[k]['wrong'],records[k]['due']))
         body=self.page('Ôn tập từ vựng',self.show_review,f'{len(due)} từ đến hạn · {len(all_keys)} từ đã học',active='practice')
         for name,keys in [('Đến hạn',due),('Đã học (ưu tiên từ hay sai)',all_keys)]:
@@ -166,7 +167,7 @@ class VocabularyStudyUI:
         if not all_keys:body.add_widget(label('Hãy học từ mới hoặc đánh giá Flashcard trước.'))
         due_set=set(due)
         for k in (due+ [k for k in all_keys if k not in due_set])[:30]:
-            w=self.word_index.words[k][1];r=records[k];c=card();c.add_widget(label(w['hanzi']+' · '+w['pinyin'],22));c.add_widget(label(f'{self.word_status(k)} · Sai {r["wrong"]} lần',14));c.add_widget(button('Xem từ',lambda _,wk=k:self.show_word_detail(wk,self.show_word_review)));body.add_widget(c)
+            w=self.word_index.words[k][1];r=records[k];c=card();c.add_widget(pinyin_text(w['hanzi'],22,known=w.get('pinyin')));c.add_widget(label(f'{self.word_status(k)} · Sai {r["wrong"]} lần',14));c.add_widget(button('Xem từ',lambda _,wk=k:self.show_word_detail(wk,self.show_word_review)));body.add_widget(c)
 
     def show_backup(self,*_):
         from main import button,label

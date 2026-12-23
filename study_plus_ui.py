@@ -101,7 +101,7 @@ class StudyPlusUI:
         if getattr(self,'_exam_timer',None):self._exam_timer.cancel();self._exam_timer=None
     def log_skill(self,skill,ok):record_skill(self.study,skill,ok)
     def show_statistics(self,*_,days=7):
-        from main import button,label,card,ProgressTrack
+        from main import button,label,card,pinyin_text,ProgressTrack
         self._time_tick();self.persist_study();self._time_unsaved=0
         calendar,skills,levels=summary(self.study,self.word_index,days)
         body=self.page('Thống kê học tập',self.show_home,active='profile')
@@ -146,7 +146,7 @@ class StudyPlusUI:
         if offset:body.add_widget(button('Trang trước',lambda *_:self.writing_list(level,traditional,offset-48,query)))
         if offset+48<len(chars):body.add_widget(button('Trang sau',lambda *_:self.writing_list(level,traditional,offset+48,query)))
     def write_character(self,ch,back):
-        from main import button,label,card
+        from main import button,label,card,pinyin_text
         if not is_hanzi(ch):return
         body=self.page('Luyện viết · '+ch,back,active='practice')
         # Do not let the ScrollView steal finger drawing gestures; scrollbar still scrolls.
@@ -156,7 +156,9 @@ class StudyPlusUI:
         info=STROKES.get(ch);status=label('',15)
         matches=[self.word_index.words[k][1] for k in self.word_index.search(ch)[:12]]
         exact=next((w for w in matches if ch in (w['hanzi'],w.get('traditional'))),None)
-        if exact:body.add_widget(label(f'{ch} · {exact["pinyin"]} · {exact["meaning"]}',19))
+        if exact:
+            body.add_widget(pinyin_text(ch,19,known=exact.get('pinyin')))
+            body.add_widget(label(exact['meaning'],19))
         pad=StrokePad(ch);body.add_widget(status);body.add_widget(pad)
         def refresh():
             status.text=(f'Bộ thủ: {info[0]} · Nét {pad.step+1}/{len(info[1])} (chấm đỏ là điểm bắt đầu)' if pad.mode=='steps' else 'Đồ theo hình chữ' if pad.mode=='trace' else 'Tự viết không có mẫu')
@@ -187,16 +189,16 @@ class StudyPlusUI:
         if not self._record_bridge:self._record_bridge=autoclass('vn.hoctiengtrung.PracticeAudio')
         return self._record_bridge,autoclass('org.kivy.android.PythonActivity').mActivity
     def show_tones(self,*_):
-        from main import button,label,card
+        from main import button,label,card,pinyin_text
         body=self.page('Luyện thanh điệu',self.open_pronunciation,'Nghe mẫu, ghi âm và tự so sánh.',active='practice')
         for t in range(1,5):
             c=card();c.add_widget(label(TONE_LABELS[t],18));c.add_widget(ToneCurve(t));c.add_widget(button('Luyện thanh '+str(t),lambda _,n=t:self.tone_practice(n),True));body.add_widget(c)
         body.add_widget(label('Thanh nhẹ không có đường cao độ cố định. Thanh 3 trong câu có thể biến điệu.',13))
         body.add_widget(button('Kiểm tra nghe nhận biết 4 thanh',lambda *_:self.start_tone_quiz(),True))
     def tone_practice(self,tone,index=0):
-        from main import button,label,card
+        from main import button,label,card,pinyin_text
         rows=[r for r in TONES if r[3]==tone];han,py,vi,_=rows[index]
-        body=self.page(TONE_LABELS[tone],self.show_tones,active='practice');c=card();c.add_widget(label(han,54));c.add_widget(label(py+' · '+vi,23));c.add_widget(ToneCurve(tone));body.add_widget(c)
+        body=self.page(TONE_LABELS[tone],self.show_tones,active='practice');c=card();c.add_widget(pinyin_text(han,54,known=py));c.add_widget(label(vi,23));c.add_widget(ToneCurve(tone));body.add_widget(c)
         status=label('Chưa có bản ghi · tối đa 20 giây',14);body.add_widget(status)
         def model(*_):
             if self._recording:return
@@ -234,13 +236,13 @@ class StudyPlusUI:
         if platform!='android':self.message('Cần Android','Bài nhận biết thanh điệu cần giọng đọc TTS tiếng Trung.');return
         self._tone_items=random.sample(TONES,8);self._tone_pos=0;self._tone_score=0;self.tone_question()
     def tone_question(self):
-        from main import button,label,card
+        from main import button,label,card,pinyin_text
         han,py,vi,t=self._tone_items[self._tone_pos];body=self.page('Nghe nhận biết thanh',self.show_tones,f'Câu {self._tone_pos+1}/8',active='practice')
         body.add_widget(button('Nghe âm',lambda *_:self.play_answer(han,.85),True));locked=[False];c=card();body.add_widget(c)
         def choose(n):
             if locked[0]:return
             locked[0]=True;ok=n==t;self._tone_score+=int(ok);self.log_skill('tones',ok);self.persist_study()
-            panel=card('#E7F5EB' if ok else '#FCE4E2');panel.add_widget(label(f'{han} · {py} · {TONE_LABELS[t]}',18));panel.add_widget(ToneCurve(t))
+            panel=card('#E7F5EB' if ok else '#FCE4E2');panel.add_widget(pinyin_text(han,22,known=py));panel.add_widget(label(TONE_LABELS[t],18));panel.add_widget(ToneCurve(t))
             panel.add_widget(button('Nghe lại',lambda *_:self.play_answer(han,.85)))
             self.show_answer_popup(ok,panel,self.next_tone)
         for n in range(1,5):c.add_widget(button(TONE_LABELS[n],lambda _,v=n:choose(v)))
@@ -269,7 +271,7 @@ class StudyPlusUI:
         if platform!='android':self.message('Cần Android','Đề có phần nghe sử dụng Android TTS.');return
         self._exam={'level':level,'questions':qs,'answers':{},'choices':{},'position':0,'deadline':time.monotonic()+(900 if len(qs)==20 else 1200)};self.render_exam()
     def render_exam(self):
-        from main import button,label,card
+        from main import button,label,card,pinyin_text
         e=self._exam
         if not e:return self.show_exam()
         if time.monotonic()>=e['deadline']:return self.finish_exam()
@@ -319,7 +321,7 @@ class StudyPlusUI:
         from main import button,label
         c=BoxLayout(orientation='vertical',spacing=dp(8));c.add_widget(label('Nộp bài và xem đáp án? Các câu chưa trả lời tính sai.'));c.add_widget(button('Nộp bài',lambda *_:self.finish_exam(),True));c.add_widget(button('Tiếp tục làm',lambda *_:self.dismiss()));self.show_popup('Xác nhận',c)
     def finish_exam(self):
-        from main import button,label,card
+        from main import button,label,card,pinyin_text
         e=self._exam
         if not e:return
         self._exam=None
@@ -329,7 +331,7 @@ class StudyPlusUI:
         for k,v in sections.items():body.add_widget(label(f'{ {"listening":"Nghe","reading":"Đọc","writing":"Xếp câu"}[k] }: {v["correct"]}/{v["total"]}',18))
         for i,(q,ok) in enumerate(zip(e['questions'],results)):
             if ok:continue
-            c=card();c.add_widget(label(f'Câu {i+1} · '+q['question'],17));c.add_widget(label('Bạn trả lời: '+(e['answers'].get(i) or '(Bỏ trống)'),14));c.add_widget(label('Đáp án: '+q['answer'],16));
+            c=card();c.add_widget(pinyin_text(f'Câu {i+1} · '+q['question'],17,source=q['question']));c.add_widget(pinyin_text('Bạn trả lời: '+(e['answers'].get(i) or '(Bỏ trống)'),14,source=e['answers'].get(i) or ''));c.add_widget(pinyin_text('Đáp án: '+q['answer'],16,source=q['answer']));
             if q.get('audioText'):c.add_widget(button('Nghe câu mẫu',lambda _,a=q['audioText']:self.play_answer(a)))
             body.add_widget(c)
         body.add_widget(button('Làm đề khác',lambda *_:self.show_exam(),True))
