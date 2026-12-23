@@ -4,6 +4,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from kivy.clock import Clock
 from main import ChineseApp
+from pinyin_ui import RubyText
 from vocab_navigation import COMPANY_LEVEL,select_word_questions
 from progress_rows import word_result
 
@@ -26,7 +27,15 @@ with tempfile.TemporaryDirectory() as root:
             tap(group['group_title'])
             tap(group['title'])
             w=group['words'][0];k=app.word_index.by_lesson[group['id']][0]
-            tap(w['hanzi'])
+            ruby=next(x for x in app.shell.walk() if isinstance(x,RubyText) and x.text==w['hanzi'])
+            cells=ruby.cells
+            assert cells and not any(c.revealed for c in cells)
+            first=cells[0];first.dispatch('on_press');first.dispatch('on_release')
+            assert first.revealed and first.hint.text==first.reading
+            assert not any(c.revealed for c in cells[1:])
+            first.dispatch('on_press');first.dispatch('on_release')
+            assert not first.hint.text
+            tap('Luyện Tập')
             assert len(app.quiz)==6
             for q in app.quiz:
                 if q['type']=='speak_repeat':app.accept_quiz_speech(q['answer'])
@@ -48,10 +57,12 @@ with tempfile.TemporaryDirectory() as root:
             assert k in app.word_index.search(w['hanzi'],COMPANY_LEVEL)
             app.start_speaking('translate',level=COMPANY_LEVEL)
             assert app.speak_items and all(x['level']==COMPANY_LEVEL for x in app.speak_items)
+            app.show_levels()
+            assert not any(getattr(x,'text','') in ('Nhập Excel / JSON','Tải JSON từ GitHub') for x in app.shell.walk())
             app.show_vocabulary();tap('Từ vựng HSK')
             assert any(getattr(x,'text',None)=='HSK1' for x in app.shell.walk())
         except Exception as e:errors.append(e)
         finally:app.stop()
     Clock.schedule_once(smoke,1);app.run()
     if errors:raise errors[0]
-print('V0.54 company vocabulary UI smoke passed')
+print('V0.57 company vocabulary and per-Hanzi Pinyin UI smoke passed')
